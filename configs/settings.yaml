@@ -2,14 +2,17 @@
 
 project:
   name: "Sentiment Analysis of Online Product Reviews"
-  version: "0.1.0"
+  version: "1.0.0"
   description: "Big Data Course Project - Tiki & Lazada Sentiment Pipeline"
 
 storage:
+  table_format: "delta"  # Open Table Format: "delta" (with Parquet compatibility fallback)
   seeds_path: "data/seeds/products.jsonl"
   bronze_path: "data/bronze"
   silver_path: "data/silver"
+  silver_delta_path: "data/silver/reviews_delta"
   gold_path: "data/gold"
+  gold_delta_path: "data/gold/gold_reviews_delta"
   models_path: "models"
 
 crawler:
@@ -46,5 +49,5 @@ mongodb:
 model:
   classes: ["negative", "neutral", "positive"]
   feature_extractor: "tfidf"  # "tfidf" or "word2vec"
-  algorithm: "logistic_regression"  # "logistic_regression", "naive_bayes", "svm"
+  algorithm: "linear_svc_calibrated"  # Production model: Calibrated LinearSVC (also benchmarked: logistic_regression, naive_bayes, spark_mllib)
   metrics: ["f1_macro", "accuracy", "recall_per_class"]

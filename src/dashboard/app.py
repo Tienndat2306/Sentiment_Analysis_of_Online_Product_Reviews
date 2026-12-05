@@ -81,8 +81,9 @@ class SemanticDataStore:
         self.models_dir = ROOT_DIR / "models"
         self.config_path = ROOT_DIR / "configs" / "settings.yaml"
 
-        self.storage_mode = "Parquet OLAP (data/gold/*.parquet)"
+        self.storage_mode = "Delta Lakehouse OLAP (data/gold/*_delta)"
         self.mongo_connected = False
+        self.delta_enabled = False
 
         self.df_reviews: pd.DataFrame = pd.DataFrame()
         self.df_product: pd.DataFrame = pd.DataFrame()
@@ -124,14 +125,14 @@ class SemanticDataStore:
             self.mongo_connected = False
             self.storage_mode = "Parquet OLAP Engine (data/gold/)"
 
-        # 2. Nạp 5 bảng Marts từ data/gold/
-        self.df_product = pd.read_parquet(self.gold_dir / "trends_by_product.parquet")
-        self.df_time = pd.read_parquet(self.gold_dir / "trends_by_time.parquet")
-        self.df_customer = pd.read_parquet(self.gold_dir / "trends_by_customer.parquet")
-        self.df_price_tier = pd.read_parquet(self.gold_dir / "trends_by_price_tier.parquet")
-        self.df_category = pd.read_parquet(self.gold_dir / "trends_by_category.parquet")
+        # 2. Nạp 5 bảng Marts từ data/gold/ (ưu tiên Delta Lake, fallback mượt sang Parquet)
+        self.df_product = self._read_gold_table("trends_by_product")
+        self.df_time = self._read_gold_table("trends_by_time")
+        self.df_customer = self._read_gold_table("trends_by_customer")
+        self.df_price_tier = self._read_gold_table("trends_by_price_tier")
+        self.df_category = self._read_gold_table("trends_by_category")
 
-        # 3. Nạp bảng Fact gold_reviews.parquet và enrich nhanh với price_tier & category_group
+        # 3. Nạp bảng Fact gold_reviews (Delta Lake hoặc Parquet) và enrich với price_tier & category_group
         cols_to_load = [
             "review_id",
             "product_id",
@@ -152,7 +153,11 @@ class SemanticDataStore:
             "source",
             "prediction_source",
         ]
-        self.df_reviews = pd.read_parquet(self.gold_dir / "gold_reviews.parquet", columns=cols_to_load)
+        self.df_reviews = self._read_gold_table("gold_reviews", columns=cols_to_load)
+        if self.delta_enabled and not self.mongo_connected:
+            self.storage_mode = "Delta Lakehouse OLAP (data/gold/*_delta)"
+        elif self.delta_enabled and self.mongo_connected:
+            self.storage_mode = self.storage_mode.replace("Parquet OLAP", "Delta Lakehouse OLAP")
 
         # Map price & price_tier từ df_product sang df_reviews để hỗ trợ lọc chéo (Cross-filter) tức thì
         self.df_product["product_id"] = self.df_product["product_id"].astype(str)
@@ -183,6 +188,21 @@ class SemanticDataStore:
             len(self.df_reviews),
             len(self.df_product),
         )
+
+    def _read_gold_table(
+        self, table_stem: str, columns: Optional[List[str]] = None
+    ) -> pd.DataFrame:
+        """Ưu tiên đọc Delta Lake Table (`{table_stem}_delta`), tự động fallback về `.parquet` nếu chưa có."""
+        delta_dir = self.gold_dir / f"{table_stem}_delta"
+        if delta_dir.is_dir() and (delta_dir / "_delta_log").is_dir():
+            try:
+                from deltalake import DeltaTable
+
+                self.delta_enabled = True
+                return DeltaTable(str(delta_dir)).to_pandas(columns=columns)
+            except Exception as exc:
+                logger.warning("Không đọc được Delta Table %s (%s), fallback về Parquet.", delta_dir, exc)
+        return pd.read_parquet(self.gold_dir / f"{table_stem}.parquet", columns=columns)
 
     def _load_json_into(self, filename: str, folder: Path, attr: str) -> None:
         p = folder / filename

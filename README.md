@@ -2,8 +2,10 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![Apache Spark](https://img.shields.io/badge/Apache%20Spark-3.5%2B-E25A1C.svg?logo=apachespark&logoColor=white)](https://spark.apache.org/)
+[![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Open%20Table%20Format-00ADD4.svg)](https://delta.io/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Scikit--Learn](https://img.shields.io/badge/scikit--learn-1.3%2B-F7931E.svg?logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
+[![CI](https://github.com/Tienndat2306/Sentiment_Analysis_of_Online_Product_Reviews/actions/workflows/ci.yml/badge.svg)](https://github.com/Tienndat2306/Sentiment_Analysis_of_Online_Product_Reviews/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Dataset Scale](https://img.shields.io/badge/Dataset-225K%2B%20Reviews-rose.svg)](#dataset)
 
@@ -40,10 +42,11 @@ Interactive real-time inference playground allowing users to test any custom Vie
 ## Features
 
 - **Multi-Platform Automated Ingestion**: Discovers seed products across 7 main categories and crawls reviews on Tiki and Lazada with auto-resume and anti-bot mitigation.
-- **Lakehouse Medallion Pipeline (PySpark)**:
+- **Lakehouse Medallion Pipeline (PySpark + Delta Lake)**:
   - **Bronze**: Preserves raw ingestion data (`225,659` reviews).
   - **Silver**: Performs distributed text normalization (Unicode NFC, safe emoji/emoticon preservation), schema validation, multi-platform deduplication, and automated Data Quality Gates (`dq_report.json`).
   - **Gold**: Generates dimension and fact tables, pre-aggregates 5 analytical data marts, and supports MongoDB synchronization.
+  - **Open Table Format (Delta Lake `_delta_log`)**: Supports ACID transactions, incremental `MERGE` upserts by `(source, review_id)`, Time Travel & `RESTORE` rollback, automatic Schema Evolution (`merge_schema=True`), and `OPTIMIZE` / `Z-ORDER` compaction (`-37.04%` storage size, `-86.67%` small files).
 - **Text-First Hybrid Labeling & Noise Reduction**:
   - Leverages deep language models (**PhoBERT** and **Google Gemini**) as high-precision *Teachers* on text-bearing reviews.
   - Automatically flags **5,419 star-versus-text conflicts** (including **1,778 high-star false positives**: customers leaving 4–5 stars while complaining about defective items or late delivery).
@@ -64,11 +67,12 @@ Interactive real-time inference playground allowing users to test any custom Vie
 | Domain | Technologies & Libraries |
 | :--- | :--- |
 | **Languages & Core** | Python 3.10+, Java 8/11/17 (for PySpark) |
-| **Big Data & Processing** | Apache Spark (PySpark 3.5), PyArrow, Pandas, NumPy |
+| **Big Data & Processing** | Apache Spark (PySpark 3.5), **Delta Lake (`deltalake`)**, PyArrow, Pandas, NumPy |
 | **Machine Learning & NLP** | Scikit-learn, PyTorch, Hugging Face Transformers (`wonrax/phobert-base-vietnamese-sentiment`), Google Gemini API |
 | **Data Ingestion** | Requests, Fake-UserAgent, BeautifulSoup4, Playwright |
 | **Serving & Visualization** | FastAPI, Uvicorn, ECharts 5, TailwindCSS, HTML5/CSS3 |
 | **Orchestration & Database** | Apache Airflow (DAGs included), MongoDB (Optional Governed Semantic Layer) |
+| **DevOps, Testing & CI/CD** | Docker, Docker Compose, Pytest (15 automated tests), GitHub Actions CI |
 
 ---
 
@@ -178,11 +182,20 @@ python src/run_pipeline.py --launch-dashboard
 
 ---
 
-### Option 4: API Usage Example
+### Option 4: Run with Docker (Dashboard + MongoDB)
+You can launch the containerized BI Dashboard (and optional MongoDB service) using Docker Compose:
+```bash
+docker compose up --build
+```
+The dashboard will be available at **`http://127.0.0.1:8501`**.
+
+---
+
+### Option 5: API Usage Example
 You can query the sentiment prediction endpoint directly via HTTP POST:
 
 ```bash
-curl -X POST "http://127.0.0.1:8501/api/sandbox/predict" \
+curl -X POST "http://127.0.0.1:8501/api/predict" \
      -H "Content-Type: application/json" \
      -d '{"text": "Đóng gói đẹp nhưng máy giao bị lỗi nguồn không khởi động được", "rating": 5}'
 ```
@@ -190,16 +203,37 @@ curl -X POST "http://127.0.0.1:8501/api/sandbox/predict" \
 **Response Output:**
 ```json
 {
-  "predicted_label": "negative",
-  "confidence": 0.8842,
-  "is_conflict": true,
-  "conflict_reason": "High Star (5) with Negative Text Content",
+  "input_text": "Đóng gói đẹp nhưng máy giao bị lỗi nguồn không khởi động được",
+  "word_count": 13,
+  "rating": 5,
+  "label_weak": "positive",
+  "label_text": "negative",
+  "confidence_score": 0.9142,
   "probabilities": {
-    "negative": 0.8842,
-    "neutral": 0.0812,
-    "positive": 0.0346
-  }
+    "negative": 91.42,
+    "neutral": 5.18,
+    "positive": 3.40
+  },
+  "label_final": "negative",
+  "is_conflict": true,
+  "is_noisy": false,
+  "decision_rule": "Phát hiện Mâu thuẫn Sao vs Chữ (Confidence 91.4% >= 60%) -> Sửa nhãn theo Ngữ nghĩa Văn bản (Text-First)"
 }
+```
+
+### Running Automated Tests
+```bash
+pytest -v
+```
+
+### Delta Lakehouse Operations & Benchmark
+You can migrate Silver/Gold Parquet tables to Delta Lake (`_delta_log/`), run Z-ORDER compaction, and reproduce the Parquet vs. Delta Lake benchmark:
+```bash
+# Migrate Silver & Gold tables to Delta Lake + Z-ORDER Compaction
+python src/spark_jobs/delta_lakehouse.py --migrate --optimize
+
+# Run Parquet vs. Delta Lake benchmark (MERGE, Compaction, Time Travel, Schema Evolution)
+python src/spark_jobs/benchmark_lakehouse.py
 ```
 
 ---
@@ -219,19 +253,20 @@ curl -X POST "http://127.0.0.1:8501/api/sandbox/predict" \
 │   ├── seeds/products.jsonl            # 654 seed products with pricing & metadata
 │   ├── bronze/                         # Raw crawled reviews (tiki_reviews.csv, lazada_reviews.csv)
 │   ├── silver/
+│   │   ├── reviews_delta/              # Delta Lake Silver table (ACID, partitioned by source, Z-ORDER)
 │   │   ├── reviews.parquet             # Cleaned, deduplicated, schema-validated reviews (225,659 rows)
 │   │   ├── teacher_annotations.parquet # High-confidence PhoBERT + Gemini teacher labels (69,113 rows)
 │   │   └── dq_report.json              # Automated Data Quality validation report
 │   └── gold/
+│       ├── gold_reviews_delta/         # Delta Lake Gold fact table (`_delta_log`, Z-ORDER optimized)
 │       ├── gold_reviews.parquet        # Master fact table with sentiment predictions (225,659 rows)
 │       ├── train_test_split.parquet    # Leak-free Train/Test dataset (63,090 distinct samples)
-│       ├── trends_by_product.parquet   # Mart 1: Product-level trend metrics (654 products)
-│       ├── trends_by_time.parquet      # Mart 2: Monthly and weekly sentiment time series
-│       ├── trends_by_customer.parquet  # Mart 3: Verified purchase, photos, repeat buyer behaviors
-│       ├── trends_by_price_tier.parquet# Mart 4: Budget, Mid-range, and Premium tier trends
-│       ├── trends_by_category.parquet  # Mart 5: Cross-platform performance by 7 categories
-│       └── trends_summary_report.json  # Comprehensive summary of analytical insights
+│       ├── trends_by_*_delta/          # 5 Delta Lake Gold Data Marts (Product, Time, Customer, Price Tier, Category)
+│       ├── trends_by_*.parquet         # Parquet compatibility copies of the 5 Gold Data Marts
+│       ├── trends_summary_report.json  # Comprehensive summary of analytical insights
+│       └── lakehouse_benchmark.json    # Quantitative Parquet vs. Delta Lake benchmark report
 ├── docs/
+│   ├── IMPLEMENTATION_PLAN.md          # Detailed project milestone tracking
 │   ├── anfra_dashboard_guide.md        # Guide on Anfra BI-as-Code & Semantic Layer architecture
 │   └── lazada_crawler_limitations.md   # Technical analysis of Lazada anti-bot defense (Baxia)
 ├── models/
@@ -240,15 +275,20 @@ curl -X POST "http://127.0.0.1:8501/api/sandbox/predict" \
 │   ├── evaluation_report.json          # F1-Macro, confusion matrix, and per-class metrics
 │   ├── spark_mllib_evaluation.json     # Distributed Spark MLlib benchmark report
 │   └── spark_mllib_pipeline/           # Exported native Spark MLlib pipeline stages
+├── notebooks/
+│   └── eda_and_error_analysis.ipynb    # Exploratory Data Analysis, Conflict & Model Error Analysis
 ├── src/
 │   ├── crawler/                        # Ingestion discovery, anti-bot bypass, and review crawling
-│   ├── spark_jobs/                     # PySpark ETL, Feature Engineering, Training, Inference & Aggs
+│   ├── spark_jobs/                     # PySpark ETL, Delta Lakehouse (`delta_lakehouse.py`, `benchmark_lakehouse.py`), ML & Aggs
 │   ├── dashboard/
 │   │   ├── app.py                      # FastAPI server with In-Memory Semantic OLAP engine
 │   │   ├── templates/index.html        # HTML5 single-page application (Minimalist Rose UI)
 │   │   └── static/                     # Assets: css/dashboard.css & js/dashboard.js
 │   └── run_pipeline.py                 # Local end-to-end multi-stage pipeline orchestrator
-├── IMPLEMENTATION_PLAN.md              # Detailed project milestone tracking
+├── tests/                              # Automated unit & API integration tests (pytest)
+├── .github/workflows/ci.yml            # GitHub Actions CI pipeline
+├── Dockerfile                          # Container image for FastAPI BI Dashboard
+├── docker-compose.yml                  # Multi-container stack (Dashboard + MongoDB)
 ├── requirements.txt                    # Project dependencies
 └── README.md                           # Project documentation
 ```
@@ -297,6 +337,19 @@ Actual Positive           60                  58               9,989
    - **Mid-Range Tier (`200k - 1.5M VND`)**: Complaint rate = `12.23%` | Conflict rate = `8.24%`
    - **Premium Tier (`> 1.5M VND`)**: Complaint rate = `15.76%` | Conflict rate = `9.65%`
 
+### Delta Lakehouse Benchmark (`225,659` Reviews — Plain Parquet vs. Delta Lake)
+
+Measured reproducibly via [`src/spark_jobs/benchmark_lakehouse.py`](src/spark_jobs/benchmark_lakehouse.py) (results stored in [`data/gold/lakehouse_benchmark.json`](data/gold/lakehouse_benchmark.json)):
+
+| Benchmark Metric | Plain Parquet | Delta Lake (Open Table Format) | Impact / Capability |
+| :--- | :---: | :---: | :--- |
+| **Storage Size (Gold Fact Table)** | 17.55 MB | **11.05 MB** (after Z-ORDER) | **-37.04% storage** via `(product_id, created_at)` co-location |
+| **Small Files (10 Incremental Batches)** | N/A (Full Overwrite) | 15 files → **2 files** (`OPTIMIZE`) | **-86.67% small files** in 1.40s |
+| **Product Filter Query Latency** | 366.77 ms | 796.66 ms → **469.49 ms** (post-ZORDER) | **-41.1% faster** after Compaction & Z-ORDER |
+| **Incremental Upsert (500 Upd + 500 Ins)** | 0.95s (No ACID/History) | **1.22s** (`MERGE INTO`) | Atomic ACID Upsert with full commit audit log |
+| **Time Travel & Rollback (`RESTORE`)** | Not Supported | **Verified (`v0` ↔ `v13`, 14 commits)** | Instant rollback on bad ingestion/labeling batches |
+| **Schema Evolution (`merge_schema=True`)** | Fails / Requires Rewrite | **Verified (`32 → 33` columns)** | Zero-downtime column additions |
+
 ---
 
 ## Dataset
@@ -308,7 +361,7 @@ Actual Positive           60                  58               9,989
   - Monitored Seed Products: **654 products** across **7 product category groups**
 - **Storage Format**:
   - Raw / Bronze: CSV format
-  - Cleaned Silver & Gold: Apache Parquet (Snappy compressed) for query performance and disk efficiency.
+  - Cleaned Silver & Gold: **Delta Lake Open Table Format** (`_delta_log` over Snappy Parquet, Z-ORDER optimized for ACID, Time Travel & Data Skipping), with Parquet backward compatibility.
 
 ---
 

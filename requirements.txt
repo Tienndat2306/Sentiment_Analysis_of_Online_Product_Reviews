@@ -6,8 +6,9 @@ scikit-learn>=1.3.0
 joblib>=1.3.0
 scipy>=1.11.0
 
-# Distributed Big Data Processing
+# Distributed Big Data & Open Table Format (Delta Lakehouse)
 pyspark>=3.5.0
+deltalake>=0.20.0
 
 # NLP & Teacher AI Models (PhoBERT & Transformer Embeddings)
 torch>=2.0.0

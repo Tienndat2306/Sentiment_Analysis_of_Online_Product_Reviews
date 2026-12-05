@@ -39,3 +39,6 @@ desktop.ini
 
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints/
+
+# Presentation slides (avoid committing heavy binary decks)
+*.pptx

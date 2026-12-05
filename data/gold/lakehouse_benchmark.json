@@ -1,0 +1,56 @@
+{
+  "generated_at": "2026-12-05T08:12:20.850914+00:00",
+  "dataset_rows": 225659,
+  "engine": "Delta Lake (deltalake 1.7.0 / Open Table Format)",
+  "storage_and_compression": {
+    "plain_parquet_size_mb": 17.55,
+    "delta_initial_size_mb": 17.57,
+    "delta_after_zorder_size_mb": 11.05,
+    "size_reduction_pct_vs_parquet": 37.04
+  },
+  "write_and_upsert_benchmark": {
+    "parquet_initial_write_sec": 0.6634,
+    "delta_initial_write_sec": 0.4354,
+    "parquet_full_overwrite_for_1k_changes_sec": 0.9506,
+    "delta_acid_merge_for_1k_changes_sec": 1.2224,
+    "merge_metrics": {
+      "num_source_rows": 1000,
+      "num_target_rows_inserted": 500,
+      "num_target_rows_updated": 500,
+      "num_target_rows_deleted": 0,
+      "num_target_rows_copied": 220159,
+      "num_output_rows": 221159,
+      "num_target_files_scanned": 2,
+      "num_target_files_skipped_during_scan": 0,
+      "num_target_files_added": 2,
+      "num_target_files_removed": 2,
+      "execution_time_ms": 1053,
+      "scan_time_ms": 561,
+      "rewrite_time_ms": 366
+    }
+  },
+  "compaction_and_query_benchmark": {
+    "target_product_id": "74021317",
+    "active_files_before_compaction": 15,
+    "active_files_after_compaction": 2,
+    "small_files_reduction_pct": 86.67,
+    "optimize_zorder_duration_sec": 1.4045,
+    "parquet_product_filter_query_ms": 366.77,
+    "delta_query_before_zorder_ms": 796.66,
+    "delta_query_after_zorder_ms": 469.49
+  },
+  "lakehouse_capabilities_verified": {
+    "acid_time_travel": {
+      "version_0_rows": 220659,
+      "latest_version_rows": 225659,
+      "restored_to_v0_rows": 220659,
+      "restore_new_version": 13,
+      "total_audit_commits": 14
+    },
+    "schema_evolution": {
+      "columns_at_v0": 32,
+      "columns_after_merge_schema": 33,
+      "new_column_added": "lakehouse_audit_tag"
+    }
+  }
+}
