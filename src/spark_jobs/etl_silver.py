@@ -74,7 +74,14 @@ else:
         DataFrame = Any
         F = None
         Window = None
+        BooleanType = None
         DoubleType = None
+        IntegerType = None
+        LongType = None
+        StringType = None
+        StructField = None
+        StructType = None
+        TimestampType = None
 
 logging.basicConfig(
     level=logging.INFO,
@@ -88,27 +95,30 @@ logger = logging.getLogger("ETL_Silver")
 # 1. Định nghĩa Schemas Bronze & Helper nạp Seeds
 # ---------------------------------------------------------------------------
 
-BRONZE_TIKI_SCHEMA = StructType(
-    [
-        StructField("review_id", StringType(), True),
-        StructField("product_id", StringType(), True),
-        StructField("product_name", StringType(), True),
-        StructField("customer_id", StringType(), True),
-        StructField("customer_name", StringType(), True),
-        StructField("rating", IntegerType(), True),
-        StructField("title", StringType(), True),
-        StructField("content", StringType(), True),
-        StructField("thank_count", IntegerType(), True),
-        StructField("comment_count", IntegerType(), True),
-        StructField("created_at", StringType(), True),  # Lưu ý: StringType để parse ISO timestamp
-        StructField("is_photo", StringType(), True),
-        StructField("seller_name", StringType(), True),
-        StructField("category_id", StringType(), True),
-        StructField("category_name", StringType(), True),
-        StructField("source", StringType(), True),
-        StructField("crawled_at", StringType(), True),
-    ]
-)
+if StructType is not None:
+    BRONZE_TIKI_SCHEMA = StructType(
+        [
+            StructField("review_id", StringType(), True),
+            StructField("product_id", StringType(), True),
+            StructField("product_name", StringType(), True),
+            StructField("customer_id", StringType(), True),
+            StructField("customer_name", StringType(), True),
+            StructField("rating", IntegerType(), True),
+            StructField("title", StringType(), True),
+            StructField("content", StringType(), True),
+            StructField("thank_count", IntegerType(), True),
+            StructField("comment_count", IntegerType(), True),
+            StructField("created_at", StringType(), True),  # Lưu ý: StringType để parse ISO timestamp
+            StructField("is_photo", StringType(), True),
+            StructField("seller_name", StringType(), True),
+            StructField("category_id", StringType(), True),
+            StructField("category_name", StringType(), True),
+            StructField("source", StringType(), True),
+            StructField("crawled_at", StringType(), True),
+        ]
+    )
+else:
+    BRONZE_TIKI_SCHEMA = None
 BRONZE_REVIEW_SCHEMA = BRONZE_TIKI_SCHEMA
 
 
