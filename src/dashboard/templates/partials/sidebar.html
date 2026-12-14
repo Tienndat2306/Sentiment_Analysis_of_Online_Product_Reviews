@@ -1,0 +1,87 @@
+  <!-- LEFT SIDEBAR -->
+  <aside class="w-72 bg-white border-r border-rose-100/80 flex flex-col justify-between shrink-0 h-screen sticky top-0 shadow-sm z-20 overflow-y-auto">
+    <div class="p-6">
+      <!-- App Brand Logo -->
+      <div class="flex items-center gap-3.5 mb-8">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-rose-500 via-pink-500 to-rose-400 flex items-center justify-center shadow-lg shadow-rose-500/25 text-white font-bold text-xl tracking-tight">
+          SI
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-slate-800 tracking-tight leading-snug">
+            Sentiment Insight
+          </h1>
+          <p class="text-xs text-rose-500/90 font-semibold tracking-wide">
+            E-Commerce Intelligence
+          </p>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs (Stacked on the Left) -->
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2.5">Menu phân tích</p>
+        
+        <button onclick="switchTab('overview')" id="tab-btn-overview" class="sidebar-btn active w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold text-left">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+          <span>Tổng quan & Xu hướng</span>
+        </button>
+
+        <button onclick="switchTab('pricetier')" id="tab-btn-pricetier" class="sidebar-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 text-left">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
+          <span>Phân khúc giá & Ngành hàng</span>
+        </button>
+
+        <button onclick="switchTab('customer')" id="tab-btn-customer" class="sidebar-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 text-left">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+          <span>Phát hiện mâu thuẫn đánh giá</span>
+        </button>
+
+        <button onclick="switchTab('products')" id="tab-btn-products" class="sidebar-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 text-left">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
+          <span>Chi tiết sản phẩm</span>
+        </button>
+
+        <button onclick="switchTab('drift')" id="tab-btn-drift" class="sidebar-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 text-left">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+          <span>Biến động theo thời gian</span>
+        </button>
+
+        <button onclick="switchTab('sandbox')" id="tab-btn-sandbox" class="sidebar-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 text-left">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+          <span>Thử nghiệm AI & Trợ lý</span>
+        </button>
+      </div>
+
+      <!-- Quick Platform Filter Dropdown inside Sidebar -->
+      <div class="mt-8 pt-6 border-t border-rose-100">
+        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2.5">Chọn nền tảng</p>
+        <div class="px-1">
+          <div class="relative flex items-center bg-rose-50/60 border border-rose-200 hover:border-rose-300 rounded-xl px-3.5 py-2.5 transition">
+            <select id="filter-platform" onchange="selectPlatform(this.value)" class="w-full bg-transparent text-xs font-semibold text-rose-600 focus:outline-none cursor-pointer appearance-none pr-6">
+              <option value="all" class="bg-white text-slate-700 font-semibold">Tất cả sàn (Tiki & Lazada)</option>
+              <option value="tiki" class="bg-white text-slate-700 font-semibold">Tiki</option>
+              <option value="lazada" class="bg-white text-slate-700 font-semibold">Lazada</option>
+            </select>
+            <svg class="w-4 h-4 text-rose-500 pointer-events-none absolute right-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sidebar Footer -->
+    <div class="p-6 border-t border-rose-100/70 bg-gradient-to-b from-white to-rose-50/40">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-bold text-xs">
+          AI
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="text-xs font-semibold text-slate-800 truncate">Hệ thống phân tích</p>
+          <div class="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span id="sidebar-status-text">Đang hoạt động</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>

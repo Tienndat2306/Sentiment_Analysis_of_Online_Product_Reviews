@@ -1,0 +1,124 @@
+      <!-- TAB 5: AI SANDBOX -->
+      <div id="view-sandbox" class="hidden space-y-6">
+        <div class="soft-card p-6 border-rose-200">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div>
+              <h3 class="text-base font-bold text-slate-800">Thử nghiệm nhận diện cảm xúc trực tiếp</h3>
+              <p class="text-xs text-slate-400 mt-0.5">Nhập bình luận bất kỳ để hệ thống tự động phát hiện tâm trạng và mâu thuẫn đánh giá</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="fillSandbox('Giao hàng nhanh nhưng sách bị rách bìa và móp góc, rất thất vọng!', 5)" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 transition">
+                Mẫu: 5★ nhưng chê hàng rách
+              </button>
+              <button onclick="fillSandbox('Sản phẩm tạm ổn so với tầm giá, để dùng thêm một thời gian xem độ bền.', 3)" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 transition">
+                Mẫu: 3★ trung lập
+              </button>
+              <button onclick="fillSandbox('Đóng gói đẹp nhưng dùng hơi nóng máy một chút', 5)" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition">
+                Mẫu: 5★ mơ hồ (cần thẩm định)
+              </button>
+              <button onclick="fillSandbox('Chất lượng tuyệt vời, dùng êm ái, đóng gói cẩn thận rất đáng tiền!', 5)" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition">
+                Mẫu: 5★ khen tốt
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div class="lg:col-span-7 space-y-4">
+              <textarea
+                id="sandbox-input"
+                rows="3"
+                class="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-rose-400 focus:bg-white"
+                placeholder="Nhập nội dung phản hồi của khách hàng tại đây..."
+              >Giao hàng nhanh nhưng sách bị rách bìa và móp góc, rất thất vọng!</textarea>
+
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs text-slate-500 font-medium">Số sao khách chọn:</span>
+                  <select id="sandbox-stars" class="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-amber-500 tracking-wider focus:outline-none">
+                    <option value="5" selected>★★★★★</option>
+                    <option value="4">★★★★☆</option>
+                    <option value="3">★★★☆☆</option>
+                    <option value="2">★★☆☆☆</option>
+                    <option value="1">★☆☆☆☆</option>
+                  </select>
+                </div>
+
+                <button
+                  onclick="analyzeSentiment()"
+                  class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-xs font-bold text-white shadow-md shadow-rose-500/20 transition"
+                >
+                  Phân tích ngay
+                </button>
+              </div>
+            </div>
+
+            <!-- Analysis Result Panel -->
+            <div class="lg:col-span-5 bg-rose-50/40 border border-rose-100 rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-600">Kết quả nhận diện:</span>
+                <span id="result-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-rose-500 text-white shadow-sm">
+                  TIÊU CỰC
+                </span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                <div class="p-2.5 rounded-xl bg-white border border-slate-100">
+                  <div class="text-[10px] font-bold text-slate-400">TÍCH CỰC</div>
+                  <div id="prob-pos" class="font-bold text-emerald-600 text-sm mt-0.5">2.5%</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-white border border-slate-100">
+                  <div class="text-[10px] font-bold text-slate-400">TRUNG LẬP</div>
+                  <div id="prob-neu" class="font-bold text-amber-500 text-sm mt-0.5">8.1%</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-white border border-slate-100">
+                  <div class="text-[10px] font-bold text-slate-400">TIÊU CỰC</div>
+                  <div id="prob-neg" class="font-bold text-rose-500 text-sm mt-0.5">89.4%</div>
+                </div>
+              </div>
+
+              <div id="result-note" class="text-xs text-rose-800 bg-rose-100/60 p-3 rounded-xl font-medium border border-rose-200/60">
+                Phát hiện mâu thuẫn: Khách chấm <b>5 sao</b> nhưng nội dung lại phàn nàn và không hài lòng. Cần ưu tiên chăm sóc khách hàng!
+              </div>
+
+              <!-- Gemini Deep Verification Action -->
+              <div class="pt-3 border-t border-rose-200/60 space-y-2.5">
+                <label class="flex items-start gap-2 text-[11px] text-slate-600 cursor-pointer select-none">
+                  <input id="gemini-save-checkbox" type="checkbox" class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Lưu kết quả thẩm định</span>
+                </label>
+
+                <button
+                  id="btn-verify-gemini"
+                  onclick="verifyWithGemini()"
+                  class="w-full px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 hover:from-indigo-600 hover:to-violet-600 text-xs font-bold text-white shadow-sm transition flex items-center justify-center gap-2"
+                >
+                  <span>✨ Thẩm định ngay bằng Gemini</span>
+                </button>
+
+                <div id="gemini-result-box" class="hidden rounded-xl p-3 border text-xs space-y-1.5 bg-white">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-indigo-700">✨ Kết quả thẩm định Gemini:</span>
+                    <span id="gemini-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500 text-white"></span>
+                  </div>
+                  <div id="gemini-reason" class="text-slate-700 leading-relaxed"></div>
+                  <div id="gemini-save-status" class="hidden text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/60 rounded-lg px-2.5 py-1.5"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="soft-card p-6">
+            <h3 class="text-sm font-bold text-slate-800">Độ chính xác phân tích cảm xúc</h3>
+            <p class="text-xs text-slate-400 mt-0.5 mb-3">Hiệu năng nhận diện đạt trên 92% độ tin cậy</p>
+            <div id="chart-models" class="w-full h-[280px]"></div>
+          </div>
+
+          <div class="soft-card p-6">
+            <h3 class="text-sm font-bold text-slate-800">Ma trận đối chiếu nhầm lẫn</h3>
+            <p class="text-xs text-slate-400 mt-0.5 mb-3">Độ chính xác theo từng loại cảm xúc (Tích cực - Trung lập - Tiêu cực)</p>
+            <div id="chart-cm" class="w-full h-[310px]"></div>
+          </div>
+        </div>
+      </div>

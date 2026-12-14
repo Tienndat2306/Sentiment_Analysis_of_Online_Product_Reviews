@@ -1,0 +1,15 @@
+  <!-- PRODUCT DRILL-DOWN MODAL (LIGHT SOFT-CARD STYLE) -->
+  <div id="drilldown-modal" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="soft-card max-w-4xl w-full max-h-[85vh] flex flex-col border border-rose-100 bg-white">
+      <div class="p-5 border-b border-rose-100 flex items-center justify-between">
+        <div>
+          <h3 id="modal-prod-title" class="text-sm font-bold text-slate-800">Chi tiết đánh giá sản phẩm</h3>
+          <p id="modal-prod-sub" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <button onclick="closeDrilldownModal()" class="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-600 transition">
+          Đóng ✕
+        </button>
+      </div>
+      <div id="modal-reviews-list" class="p-5 overflow-y-auto space-y-3 text-xs"></div>
+    </div>
+  </div>

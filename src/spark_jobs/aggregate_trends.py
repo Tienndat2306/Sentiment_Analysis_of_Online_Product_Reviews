@@ -71,7 +71,7 @@ if hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import DoubleType, IntegerType, StringType, StructField, StructType
 
@@ -516,6 +516,210 @@ def aggregate_by_category(df: DataFrame) -> pd.DataFrame:
     return unioned.orderBy("source", F.col("total_reviews").desc()).toPandas()
 
 
+def aggregate_customer_journey(df: DataFrame) -> pd.DataFrame:
+    """6. Hành trình đánh giá lặp lại của cùng 1 khách hàng trên cùng 1 sản phẩm (PySpark Window Functions).
+    So sánh lần đánh giá đầu tiên vs. lần đánh giá gần nhất (cách nhau >= 1 ngày) để đo lường
+    sự thay đổi số sao và cảm xúc theo thời gian (cải thiện / giữ nguyên / suy giảm).
+    """
+    logger.info("6. Đang tổng hợp Hành trình khách mua lặp lại (trends_customer_journey)...")
+    valid = (
+        df.filter(
+            F.col("customer_id").isNotNull()
+            & (F.trim(F.col("customer_id")) != "")
+            & (~F.lower(F.trim(F.col("customer_id"))).isin("none", "nan", "0", "null"))
+            & F.col("created_at").isNotNull()
+        )
+        .withColumn("_cid", F.trim(F.col("customer_id").cast("string")))
+    )
+
+    w_asc = Window.partitionBy("source", "_cid", "product_id").orderBy(
+        F.col("created_at").asc(), F.col("review_id").asc()
+    )
+    w_part = Window.partitionBy("source", "_cid", "product_id")
+
+    ranked = (
+        valid.withColumn("_rn", F.row_number().over(w_asc))
+        .withColumn("_n_reviews", F.count("*").over(w_part))
+        .filter(F.col("_n_reviews") >= 2)
+    )
+
+    first_df = (
+        ranked.filter(F.col("_rn") == 1)
+        .select(
+            "source",
+            F.col("_cid").alias("customer_id"),
+            F.col("customer_name").alias("customer_name"),
+            "product_id",
+            "product_name",
+            "category_group",
+            "price_tier",
+            F.col("_n_reviews").alias("n_reviews"),
+            F.col("created_at").alias("first_date"),
+            F.col("rating").cast("int").alias("first_rating"),
+            F.col("label_final").alias("first_label"),
+            F.col("content_clean").alias("first_text"),
+            F.col("is_text_usable").cast("boolean").alias("first_usable"),
+        )
+    )
+
+    last_df = (
+        ranked.filter(F.col("_rn") == F.col("_n_reviews"))
+        .select(
+            "source",
+            F.col("_cid").alias("customer_id"),
+            "product_id",
+            F.col("created_at").alias("last_date"),
+            F.col("rating").cast("int").alias("last_rating"),
+            F.col("label_final").alias("last_label"),
+            F.col("content_clean").alias("last_text"),
+            F.col("is_text_usable").cast("boolean").alias("last_usable"),
+        )
+    )
+
+    joined = (
+        first_df.join(last_df, on=["source", "customer_id", "product_id"], how="inner")
+        .withColumn("days_gap", F.datediff(F.col("last_date"), F.col("first_date")))
+        .filter(F.col("days_gap") >= 1)
+        .withColumn("rating_delta", F.col("last_rating") - F.col("first_rating"))
+        .withColumn("sentiment_changed", F.col("first_label") != F.col("last_label"))
+        .withColumn("both_usable_text", F.coalesce(F.col("first_usable"), F.lit(False)) & F.coalesce(F.col("last_usable"), F.lit(False)))
+        .withColumn(
+            "journey_status",
+            F.when(F.col("rating_delta") > 0, F.lit("improved"))
+            .when(F.col("rating_delta") < 0, F.lit("declined"))
+            .otherwise(F.lit("unchanged")),
+        )
+        .drop("first_usable", "last_usable")
+        .orderBy(F.col("both_usable_text").desc(), F.abs(F.col("rating_delta")).desc(), F.col("days_gap").desc())
+    )
+    return joined.toPandas()
+
+
+def aggregate_product_drift(df: DataFrame) -> pd.DataFrame:
+    """7. Biến động chất lượng & cảm xúc theo vòng đời từng sản phẩm (PySpark Window Functions).
+    Chia lịch sử đánh giá mỗi sản phẩm (>= 30 đánh giá & trải dài >= 90 ngày) thành 2 nửa thời gian
+    (Giai đoạn đầu vs. Giai đoạn sau) để phát hiện sản phẩm cải thiện hoặc suy giảm chất lượng.
+    """
+    logger.info("7. Đang tổng hợp Biến động chất lượng sản phẩm (trends_product_drift)...")
+    valid = df.filter(F.col("created_at").isNotNull())
+
+    w_asc = Window.partitionBy("source", "product_id").orderBy(
+        F.col("created_at").asc(), F.col("review_id").asc()
+    )
+    w_part = Window.partitionBy("source", "product_id")
+
+    ranked = (
+        valid.withColumn("_rn", F.row_number().over(w_asc))
+        .withColumn("_total", F.count("*").over(w_part))
+        .withColumn("_min_dt", F.min("created_at").over(w_part))
+        .withColumn("_max_dt", F.max("created_at").over(w_part))
+        .withColumn("_span_days", F.datediff(F.col("_max_dt"), F.col("_min_dt")))
+        .filter((F.col("_total") >= 30) & (F.col("_span_days") >= 90))
+        .withColumn("_is_early", F.when(F.col("_rn") <= (F.col("_total") / 2.0), 1).otherwise(0))
+        .withColumn("_is_late", F.when(F.col("_rn") > (F.col("_total") / 2.0), 1).otherwise(0))
+    )
+
+    agg_df = (
+        ranked.groupBy("source", "product_id", "category_group", "price_tier")
+        .agg(
+            F.first("product_name", ignorenulls=True).alias("product_name"),
+            F.count("*").alias("total_reviews"),
+            F.max("_span_days").alias("span_days"),
+            F.min("created_at").alias("first_date"),
+            F.max("created_at").alias("last_date"),
+            F.sum("_is_early").alias("early_reviews"),
+            F.sum("_is_late").alias("late_reviews"),
+            F.round(F.avg(F.when(F.col("_is_early") == 1, F.col("rating"))), 2).alias("early_avg_rating"),
+            F.round(F.avg(F.when(F.col("_is_late") == 1, F.col("rating"))), 2).alias("late_avg_rating"),
+            F.round(
+                F.sum(F.when((F.col("_is_early") == 1) & (F.col("_is_neg") == 1), 1).otherwise(0))
+                * 100.0
+                / F.greatest(F.sum("_is_early"), F.lit(1)),
+                2,
+            ).alias("early_neg_pct"),
+            F.round(
+                F.sum(F.when((F.col("_is_late") == 1) & (F.col("_is_neg") == 1), 1).otherwise(0))
+                * 100.0
+                / F.greatest(F.sum("_is_late"), F.lit(1)),
+                2,
+            ).alias("late_neg_pct"),
+            F.round(
+                F.sum(F.when((F.col("_is_early") == 1) & (F.col("_is_pos") == 1), 1).otherwise(0))
+                * 100.0
+                / F.greatest(F.sum("_is_early"), F.lit(1)),
+                2,
+            ).alias("early_pos_pct"),
+            F.round(
+                F.sum(F.when((F.col("_is_late") == 1) & (F.col("_is_pos") == 1), 1).otherwise(0))
+                * 100.0
+                / F.greatest(F.sum("_is_late"), F.lit(1)),
+                2,
+            ).alias("late_pos_pct"),
+        )
+        .withColumn("rating_delta", F.round(F.col("late_avg_rating") - F.col("early_avg_rating"), 2))
+        .withColumn("neg_pct_delta", F.round(F.col("late_neg_pct") - F.col("early_neg_pct"), 2))
+        .withColumn(
+            "drift_status",
+            F.when((F.col("rating_delta") >= 0.15) | (F.col("neg_pct_delta") <= -3.0), F.lit("improved"))
+            .when((F.col("rating_delta") <= -0.15) | (F.col("neg_pct_delta") >= 3.0), F.lit("declined"))
+            .otherwise(F.lit("stable")),
+        )
+        .orderBy(F.col("rating_delta").desc(), F.col("total_reviews").desc())
+    )
+    return agg_df.toPandas()
+
+
+def ensure_mongodb_indexes(db: Any) -> Dict[str, list[str]]:
+    """Tạo bộ chỉ mục (Compound Indexes) chuẩn phục vụ truy vấn lọc chéo nhanh trên MongoDB."""
+    index_specs = {
+        "gold_reviews": [
+            [("source", 1), ("product_id", 1), ("created_at", -1)],
+            [("source", 1), ("label_final", 1), ("is_conflict", 1)],
+            [("source", 1), ("customer_id", 1), ("product_id", 1)],
+        ],
+        "trends_by_product": [
+            [("source", 1), ("category_group", 1), ("price_tier", 1)],
+            [("source", 1), ("is_anomaly_negative", 1), ("total_reviews", -1)],
+            [("product_id", 1)],
+        ],
+        "trends_by_time": [
+            [("granularity", 1), ("source", 1), ("period", 1)],
+        ],
+        "trends_by_customer": [
+            [("segment_type", 1), ("source", 1)],
+        ],
+        "trends_by_price_tier": [
+            [("source", 1), ("category_group", 1), ("price_tier_order", 1)],
+        ],
+        "trends_by_category": [
+            [("source", 1), ("category_group", 1)],
+        ],
+        "trends_product_drift": [
+            [("source", 1), ("category_group", 1), ("price_tier", 1)],
+            [("drift_status", 1), ("rating_delta", -1)],
+            [("product_id", 1)],
+        ],
+        "trends_customer_journey": [
+            [("source", 1), ("category_group", 1), ("price_tier", 1)],
+            [("journey_status", 1), ("both_usable_text", -1), ("days_gap", -1)],
+            [("customer_id", 1), ("product_id", 1)],
+        ],
+    }
+
+    created: Dict[str, list[str]] = {}
+    existing_colls = set(db.list_collection_names())
+    for coll_name, specs in index_specs.items():
+        if coll_name not in existing_colls:
+            continue
+        coll = db[coll_name]
+        names = []
+        for keys in specs:
+            idx_name = coll.create_index(keys)
+            names.append(idx_name)
+        created[coll_name] = names
+    return created
+
+
 def sync_tables_to_mongodb(
     tables: Dict[str, pd.DataFrame],
     settings: Dict[str, Any],
@@ -539,6 +743,8 @@ def sync_tables_to_mongodb(
         "trends_by_customer": collections_cfg.get("trends_customer", "trends_by_customer"),
         "trends_by_price_tier": collections_cfg.get("trends_price_tier", "trends_by_price_tier"),
         "trends_by_category": collections_cfg.get("trends_category", "trends_by_category"),
+        "trends_customer_journey": collections_cfg.get("trends_customer_journey", "trends_customer_journey"),
+        "trends_product_drift": collections_cfg.get("trends_product_drift", "trends_product_drift"),
     }
 
     try:
@@ -557,8 +763,9 @@ def sync_tables_to_mongodb(
                 coll.insert_many(records, ordered=False)
             logger.info("Đã đồng bộ %d bản ghi vào MongoDB [%s.%s]", len(records), db_name, coll_name)
 
+        ensure_mongodb_indexes(db)
         client.close()
-        logger.info("✅ Đồng bộ toàn bộ 5 bảng tổng hợp vào MongoDB thành công!")
+        logger.info("✅ Đồng bộ các bảng tổng hợp & cập nhật Index MongoDB thành công!")
         return True
     except Exception as e:
         logger.info(
@@ -597,6 +804,8 @@ def run_aggregate_trends(
         pdf_customer = aggregate_by_customer(df_enriched)
         pdf_price_tier = aggregate_by_price_tier(df_enriched)
         pdf_category = aggregate_by_category(df_enriched)
+        pdf_journey = aggregate_customer_journey(df_enriched)
+        pdf_drift = aggregate_product_drift(df_enriched)
 
         tables = {
             "trends_by_product": pdf_product,
@@ -604,6 +813,8 @@ def run_aggregate_trends(
             "trends_by_customer": pdf_customer,
             "trends_by_price_tier": pdf_price_tier,
             "trends_by_category": pdf_category,
+            "trends_customer_journey": pdf_journey,
+            "trends_product_drift": pdf_drift,
         }
 
         # Lưu từng bảng ra Parquet tại data/gold/

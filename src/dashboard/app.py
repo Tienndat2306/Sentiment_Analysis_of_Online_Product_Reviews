@@ -21,8 +21,10 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import webbrowser
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Timer
 from typing import Any, Dict, List, Optional
@@ -41,11 +43,18 @@ if str(ROOT_DIR) not in sys.path:
 import joblib
 import numpy as np
 import pandas as pd
+import requests
 import uvicorn
 import yaml
-from fastapi import FastAPI, HTTPException, Query
+try:
+    from dotenv import load_dotenv
+    load_dotenv(ROOT_DIR / ".env")
+except Exception:
+    pass
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 logging.basicConfig(
@@ -61,7 +70,9 @@ app = FastAPI(
 )
 
 DASHBOARD_DIR = Path(__file__).resolve().parent
-TEMPLATE_PATH = DASHBOARD_DIR / "templates" / "index.html"
+TEMPLATES_DIR = DASHBOARD_DIR / "templates"
+TEMPLATE_PATH = TEMPLATES_DIR / "index.html"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 STATIC_DIR = DASHBOARD_DIR / "static"
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -91,6 +102,8 @@ class SemanticDataStore:
         self.df_customer: pd.DataFrame = pd.DataFrame()
         self.df_price_tier: pd.DataFrame = pd.DataFrame()
         self.df_category: pd.DataFrame = pd.DataFrame()
+        self.df_journey: pd.DataFrame = pd.DataFrame()
+        self.df_drift: pd.DataFrame = pd.DataFrame()
 
         self.summary_report: Dict[str, Any] = {}
         self.model_metadata: Dict[str, Any] = {}
@@ -125,12 +138,22 @@ class SemanticDataStore:
             self.mongo_connected = False
             self.storage_mode = "Parquet OLAP Engine (data/gold/)"
 
-        # 2. Nạp 5 bảng Marts từ data/gold/ (ưu tiên Delta Lake, fallback mượt sang Parquet)
+        # 2. Nạp các bảng Marts từ data/gold/ (ưu tiên Delta Lake, fallback mượt sang Parquet)
         self.df_product = self._read_gold_table("trends_by_product")
         self.df_time = self._read_gold_table("trends_by_time")
         self.df_customer = self._read_gold_table("trends_by_customer")
         self.df_price_tier = self._read_gold_table("trends_by_price_tier")
         self.df_category = self._read_gold_table("trends_by_category")
+        self.df_journey = self._read_gold_table_optional("trends_customer_journey")
+        self.df_drift = self._read_gold_table_optional("trends_product_drift")
+        if not self.df_journey.empty:
+            self.df_journey["product_id"] = self.df_journey["product_id"].astype(str)
+            self.df_journey["first_date"] = pd.to_datetime(self.df_journey["first_date"], errors="coerce")
+            self.df_journey["last_date"] = pd.to_datetime(self.df_journey["last_date"], errors="coerce")
+        if not self.df_drift.empty:
+            self.df_drift["product_id"] = self.df_drift["product_id"].astype(str)
+            self.df_drift["first_date"] = pd.to_datetime(self.df_drift["first_date"], errors="coerce")
+            self.df_drift["last_date"] = pd.to_datetime(self.df_drift["last_date"], errors="coerce")
 
         # 3. Nạp bảng Fact gold_reviews (Delta Lake hoặc Parquet) và enrich với price_tier & category_group
         cols_to_load = [
@@ -204,6 +227,14 @@ class SemanticDataStore:
                 logger.warning("Không đọc được Delta Table %s (%s), fallback về Parquet.", delta_dir, exc)
         return pd.read_parquet(self.gold_dir / f"{table_stem}.parquet", columns=columns)
 
+    def _read_gold_table_optional(self, table_stem: str) -> pd.DataFrame:
+        """Đọc bảng Gold Mart tùy chọn; trả về DataFrame rỗng nếu chưa được sinh."""
+        delta_dir = self.gold_dir / f"{table_stem}_delta"
+        parquet_file = self.gold_dir / f"{table_stem}.parquet"
+        if (delta_dir.is_dir() and (delta_dir / "_delta_log").is_dir()) or parquet_file.exists():
+            return self._read_gold_table(table_stem)
+        return pd.DataFrame()
+
     def _load_json_into(self, filename: str, folder: Path, attr: str) -> None:
         p = folder / filename
         if p.exists():
@@ -256,10 +287,10 @@ def on_startup() -> None:
 
 
 @app.get("/", response_class=HTMLResponse)
-def serve_dashboard() -> HTMLResponse:
+def serve_dashboard(request: Request) -> HTMLResponse:
     if not TEMPLATE_PATH.exists():
         raise HTTPException(status_code=500, detail=f"Không tìm thấy giao diện tại {TEMPLATE_PATH}")
-    return HTMLResponse(content=TEMPLATE_PATH.read_text(encoding="utf-8"))
+    return templates.TemplateResponse(request=request, name="index.html")
 
 
 @app.get("/api/dashboard-data")
@@ -571,6 +602,213 @@ def get_product_reviews_drilldown(
     }
 
 
+@app.get("/api/temporal-drift")
+def get_temporal_drift(
+    source: str = Query("all", description="tiki | lazada | all"),
+    category_group: str = Query("ALL", description="Nhóm ngành hàng liên sàn"),
+    price_tier: str = Query("ALL", description="Phân khúc giá"),
+    direction: str = Query("changed", description="changed | improved | declined | unchanged | all"),
+    text_only: bool = Query(True, description="Chỉ hiện cặp mua lại có đủ văn bản cả 2 lần"),
+    limit: int = Query(40, ge=5, le=200),
+) -> Dict[str, Any]:
+    """Endpoint cho Tab Biến động theo thời gian:
+    1) Biến động chất lượng sản phẩm (Giai đoạn đầu vs. Giai đoạn sau)
+    2) Hành trình khách mua lặp lại cùng sản phẩm (Ma trận chuyển đổi sao & Đối chiếu Trước/Sau)
+    """
+    src_norm = (source or "all").lower()
+
+    def _apply_common_filters(df: pd.DataFrame) -> pd.DataFrame:
+        if df.empty:
+            return df
+        mask = pd.Series(True, index=df.index)
+        if src_norm != "all":
+            mask &= df["source"] == src_norm
+        if category_group and category_group != "ALL":
+            mask &= df["category_group"] == category_group
+        if price_tier and price_tier != "ALL":
+            mask &= df["price_tier"] == price_tier
+        return df.loc[mask]
+
+    # --- PHẦN 1: BIẾN ĐỘNG CHẤT LƯỢNG SẢN PHẨM ---
+    df_d = _apply_common_filters(STORE.df_drift)
+    if not df_d.empty:
+        n_total_drift = int(len(df_d))
+        n_imp_prod = int((df_d["drift_status"] == "improved").sum())
+        n_dec_prod = int((df_d["drift_status"] == "declined").sum())
+        n_stb_prod = int((df_d["drift_status"] == "stable").sum())
+        avg_rating_delta = round(float(df_d["rating_delta"].mean()), 3)
+
+        def _serialize_drift_rows(sub_df: pd.DataFrame) -> List[Dict[str, Any]]:
+            rows = []
+            for _, r in sub_df.iterrows():
+                rows.append(
+                    {
+                        "source": str(r["source"]),
+                        "product_id": str(r["product_id"]),
+                        "product_name": str(r["product_name"]),
+                        "category_group": str(r["category_group"]),
+                        "price_tier": str(r["price_tier"]),
+                        "total_reviews": int(r["total_reviews"]),
+                        "span_days": int(r["span_days"]),
+                        "first_date": r["first_date"].strftime("%Y-%m-%d") if pd.notna(r["first_date"]) else "",
+                        "last_date": r["last_date"].strftime("%Y-%m-%d") if pd.notna(r["last_date"]) else "",
+                        "early_avg_rating": round(float(r["early_avg_rating"]), 2),
+                        "late_avg_rating": round(float(r["late_avg_rating"]), 2),
+                        "rating_delta": round(float(r["rating_delta"]), 2),
+                        "early_neg_pct": round(float(r["early_neg_pct"]), 1),
+                        "late_neg_pct": round(float(r["late_neg_pct"]), 1),
+                        "neg_pct_delta": round(float(r["neg_pct_delta"]), 1),
+                        "drift_status": str(r["drift_status"]),
+                    }
+                )
+            return rows
+
+        top_improved = _serialize_drift_rows(
+            df_d.sort_values(by=["rating_delta", "neg_pct_delta", "total_reviews"], ascending=[False, True, False]).head(12)
+        )
+        top_declined = _serialize_drift_rows(
+            df_d.sort_values(by=["rating_delta", "neg_pct_delta", "total_reviews"], ascending=[True, False, False]).head(12)
+        )
+        selector_products = _serialize_drift_rows(
+            df_d.sort_values(by=["total_reviews"], ascending=[False]).head(80)
+        )
+    else:
+        n_total_drift = n_imp_prod = n_dec_prod = n_stb_prod = 0
+        avg_rating_delta = 0.0
+        top_improved = []
+        top_declined = []
+        selector_products = []
+
+    # --- PHẦN 2: HÀNH TRÌNH KHÁCH MUA LẶP LẠI CÙNG SẢN PHẨM (TIKI) ---
+    df_j = _apply_common_filters(STORE.df_journey)
+    if not df_j.empty:
+        total_pairs = int(len(df_j))
+        j_imp = int((df_j["journey_status"] == "improved").sum())
+        j_dec = int((df_j["journey_status"] == "declined").sum())
+        j_unc = int((df_j["journey_status"] == "unchanged").sum())
+        j_changed = j_imp + j_dec
+        j_both_text = int(df_j["both_usable_text"].sum())
+        j_changed_text = int(((df_j["rating_delta"] != 0) & (df_j["both_usable_text"] == True)).sum())
+        avg_days_gap = round(float(df_j["days_gap"].mean()), 1)
+
+        # Ma trận chuyển đổi 5x5: [last_idx (0..4), first_idx (0..4), count]
+        ct = pd.crosstab(df_j["first_rating"], df_j["last_rating"])
+        transition_matrix = []
+        for f_star in range(1, 6):
+            for l_star in range(1, 6):
+                cnt = int(ct.loc[f_star, l_star]) if (f_star in ct.index and l_star in ct.columns) else 0
+                transition_matrix.append([l_star - 1, f_star - 1, cnt])
+
+        # Lọc danh sách cặp Trước vs. Sau
+        j_filtered = df_j.copy()
+        if direction == "changed":
+            j_filtered = j_filtered[j_filtered["rating_delta"] != 0]
+        elif direction in ("improved", "declined", "unchanged"):
+            j_filtered = j_filtered[j_filtered["journey_status"] == direction]
+        if text_only:
+            j_filtered = j_filtered[j_filtered["both_usable_text"] == True]
+
+        j_filtered = j_filtered.assign(_abs_delta=j_filtered["rating_delta"].abs()).sort_values(
+            by=["both_usable_text", "_abs_delta", "days_gap"], ascending=[False, False, False]
+        )
+
+        journey_pairs = []
+        for _, r in j_filtered.head(limit).iterrows():
+            journey_pairs.append(
+                {
+                    "source": str(r["source"]),
+                    "customer_id": str(r["customer_id"]),
+                    "customer_name": str(r["customer_name"]) if pd.notna(r["customer_name"]) else "Khách hàng",
+                    "product_id": str(r["product_id"]),
+                    "product_name": str(r["product_name"]),
+                    "category_group": str(r["category_group"]),
+                    "price_tier": str(r["price_tier"]),
+                    "n_reviews": int(r["n_reviews"]),
+                    "days_gap": int(r["days_gap"]),
+                    "first_date": r["first_date"].strftime("%Y-%m-%d") if pd.notna(r["first_date"]) else "",
+                    "last_date": r["last_date"].strftime("%Y-%m-%d") if pd.notna(r["last_date"]) else "",
+                    "first_rating": int(r["first_rating"]),
+                    "last_rating": int(r["last_rating"]),
+                    "rating_delta": int(r["rating_delta"]),
+                    "first_label": str(r["first_label"]),
+                    "last_label": str(r["last_label"]),
+                    "first_text": str(r["first_text"]) if pd.notna(r["first_text"]) else "",
+                    "last_text": str(r["last_text"]) if pd.notna(r["last_text"]) else "",
+                    "both_usable_text": bool(r["both_usable_text"]),
+                    "journey_status": str(r["journey_status"]),
+                }
+            )
+    else:
+        total_pairs = j_imp = j_dec = j_unc = j_changed = j_both_text = j_changed_text = 0
+        avg_days_gap = 0.0
+        transition_matrix = [[l_i, f_i, 0] for f_i in range(5) for l_i in range(5)]
+        journey_pairs = []
+
+    return {
+        "product_drift_summary": {
+            "total_eligible": n_total_drift,
+            "improved_count": n_imp_prod,
+            "declined_count": n_dec_prod,
+            "stable_count": n_stb_prod,
+            "avg_rating_delta": avg_rating_delta,
+        },
+        "top_improved_products": top_improved,
+        "top_declined_products": top_declined,
+        "selector_products": selector_products,
+        "journey_summary": {
+            "total_pairs": total_pairs,
+            "improved_count": j_imp,
+            "improved_pct": round(j_imp * 100.0 / max(total_pairs, 1), 1),
+            "declined_count": j_dec,
+            "declined_pct": round(j_dec * 100.0 / max(total_pairs, 1), 1),
+            "unchanged_count": j_unc,
+            "unchanged_pct": round(j_unc * 100.0 / max(total_pairs, 1), 1),
+            "changed_count": j_changed,
+            "both_usable_count": j_both_text,
+            "changed_with_text_count": j_changed_text,
+            "avg_days_gap": avg_days_gap,
+            "lazada_notice": src_norm == "lazada",
+        },
+        "transition_matrix": transition_matrix,
+        "journey_pairs": journey_pairs,
+    }
+
+
+@app.get("/api/product/{product_id}/drift-timeline")
+def get_product_drift_timeline(product_id: str) -> Dict[str, Any]:
+    """Chuỗi biến động điểm sao trung bình & % tiêu cực theo từng Quý của 1 sản phẩm cụ thể."""
+    df = STORE.df_reviews[
+        (STORE.df_reviews["product_id"] == str(product_id)) & (STORE.df_reviews["created_at"].notna())
+    ].copy()
+    if df.empty:
+        return {"product_id": product_id, "product_name": "", "timeline": []}
+
+    prod_name = str(df["product_name"].iloc[0])
+    df["quarter"] = df["created_at"].dt.to_period("Q").astype(str)
+    grp = (
+        df.groupby("quarter", as_index=False)
+        .agg(
+            total_reviews=("review_id", "count"),
+            avg_rating=("rating", "mean"),
+            neg_count=("label_final", lambda s: int((s == "negative").sum())),
+            pos_count=("label_final", lambda s: int((s == "positive").sum())),
+        )
+        .sort_values("quarter")
+    )
+    grp["avg_rating"] = grp["avg_rating"].round(2)
+    grp["negative_pct"] = (grp["neg_count"] * 100.0 / grp["total_reviews"]).round(1)
+    grp["positive_pct"] = (grp["pos_count"] * 100.0 / grp["total_reviews"]).round(1)
+
+    return {
+        "product_id": str(product_id),
+        "product_name": prod_name,
+        "total_reviews": int(len(df)),
+        "timeline": grp[["quarter", "total_reviews", "avg_rating", "negative_pct", "positive_pct"]].to_dict(
+            orient="records"
+        ),
+    }
+
+
 @app.get("/api/models")
 def get_models_evaluation() -> Dict[str, Any]:
     """Trả về thông tin Model Registry, kết quả so sánh Scikit-learn vs Spark MLlib và Confusion Matrix."""
@@ -609,24 +847,38 @@ def predict_live_sentiment(req: PredictRequest) -> Dict[str, Any]:
         confidence = round(float(np.max(proba_arr)), 4)
 
     words = text.split()
+    weak_prob = probs.get(label_weak, 0.0) / 100.0
     if len(words) < 3:
         label_final = label_weak
-        decision_rule = "Văn bản quá ngắn (< 3 từ) -> Ưu tiên nhãn số sao (label_weak)"
+        decision_rule = "Nội dung quá ngắn (dưới 3 từ) nên hệ thống ưu tiên theo số sao khách chọn"
         is_noisy = False
     elif confidence >= 0.60:
         label_final = pred_label
         if label_weak != pred_label:
-            decision_rule = f"Phát hiện Mâu thuẫn Sao vs Chữ (Confidence {confidence*100:.1f}% >= 60%) -> Sửa nhãn theo Ngữ nghĩa Văn bản (Text-First)"
+            decision_rule = (
+                f"Phát hiện mâu thuẫn giữa số sao và nội dung (độ tin cậy {confidence*100:.1f}%) "
+                f"— hệ thống ưu tiên kết quả theo nội dung chữ"
+            )
         else:
-            decision_rule = f"Đồng thuận Sao & Văn bản với độ tự tin cao ({confidence*100:.1f}%)"
+            decision_rule = f"Số sao và nội dung đồng thuận với độ tin cậy cao ({confidence*100:.1f}%)"
         is_noisy = False
     elif label_weak == pred_label:
         label_final = label_weak
-        decision_rule = f"Độ tự tin trung bình ({confidence*100:.1f}% < 60%) nhưng Đồng thuận Sao & Chữ -> Giữ nhãn an toàn"
+        decision_rule = f"Số sao và nội dung đồng thuận (độ tin cậy {confidence*100:.1f}%)"
         is_noisy = False
+    elif weak_prob < 0.15:
+        label_final = pred_label
+        decision_rule = (
+            f"Nội dung không khớp với số sao (khả năng đồng thuận chỉ {weak_prob*100:.1f}%) "
+            f"— ưu tiên theo nội dung chữ và chờ Gemini thẩm định thêm"
+        )
+        is_noisy = True
     else:
         label_final = label_weak
-        decision_rule = f"Xung đột Sao vs Chữ nhưng Độ tự tin thấp ({confidence*100:.1f}% < 60%) -> Gắn cờ is_noisy=True chờ Gemini thẩm định"
+        decision_rule = (
+            f"Có dấu hiệu mâu thuẫn giữa số sao và nội dung nhưng độ tin cậy chưa cao ({confidence*100:.1f}%) "
+            f"— tạm giữ theo số sao và chờ Gemini thẩm định"
+        )
         is_noisy = True
 
     return {
@@ -641,6 +893,166 @@ def predict_live_sentiment(req: PredictRequest) -> Dict[str, Any]:
         "is_conflict": label_weak != label_final,
         "is_noisy": is_noisy,
         "decision_rule": decision_rule,
+    }
+
+
+SANDBOX_GEMINI_LABELS_PATH = ROOT_DIR / "data" / "silver" / "sandbox_gemini_labels.parquet"
+GEMINI_REST_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+
+
+class GeminiVerifyRequest(BaseModel):
+    text: str
+    rating: int = 5
+    save_to_dataset: bool = False
+
+
+def _save_sandbox_gemini_label(record: Dict[str, Any]) -> int:
+    """Lưu kết quả thẩm định Sandbox vào file Parquet riêng biệt, không chạm vào bảng kinh doanh thật."""
+    SANDBOX_GEMINI_LABELS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    new_row = pd.DataFrame([record])
+    if SANDBOX_GEMINI_LABELS_PATH.exists():
+        existing = pd.read_parquet(SANDBOX_GEMINI_LABELS_PATH)
+        combined = pd.concat([existing, new_row], ignore_index=True)
+        # Loại trùng theo nội dung chuẩn hóa + số sao (giữ bản mới nhất)
+        combined["_dedup_key"] = (
+            combined["content_clean"].astype(str).str.strip().str.lower()
+            + "|"
+            + combined["rating"].astype(str)
+        )
+        combined = combined.drop_duplicates(subset=["_dedup_key"], keep="last").drop(columns=["_dedup_key"])
+    else:
+        combined = new_row
+
+    combined.to_parquet(SANDBOX_GEMINI_LABELS_PATH, index=False)
+    return int(len(combined))
+
+
+def _call_gemini_single(text: str, rating: int, api_key: str) -> Dict[str, str]:
+    """Gọi Gemini API thẩm định 1 câu đánh giá tiếng Việt và trả về nhãn + lý do ngắn gọn."""
+    prompt = (
+        "Bạn là chuyên gia phân tích cảm xúc đánh giá sản phẩm thương mại điện tử tiếng Việt.\n"
+        "Hãy thẩm định cảm xúc thực sự của nội dung bình luận sau (chú ý câu 2 vế đối lập, phủ định, mỉa mai):\n"
+        f"- Số sao khách chọn: {rating}/5\n"
+        f"- Nội dung bình luận: \"{text}\"\n\n"
+        "Quy tắc phân loại:\n"
+        "- 'positive': hài lòng, khen chất lượng/dịch vụ.\n"
+        "- 'negative': phàn nàn, sản phẩm lỗi/hỏng, thất vọng, không hài lòng.\n"
+        "- 'neutral': trung tính, mô tả khách quan hoặc vừa khen vừa chê ở mức cân bằng.\n\n"
+        "Chỉ trả về đúng 1 JSON object theo mẫu:\n"
+        '{"sentiment": "positive"|"neutral"|"negative", "reason": "Giải thích ngắn gọn 1 câu bằng tiếng Việt, tự nhiên, không dùng thuật ngữ lập trình"}'
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.0,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    env_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    candidate_models = [
+        m
+        for m in [env_model, "gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview"]
+        if m
+    ]
+    # Loại trùng thứ tự
+    seen: set[str] = set()
+    models_to_try = [m for m in candidate_models if not (m in seen or seen.add(m))]
+
+    last_status = 503
+    for model_name in models_to_try:
+        try:
+            resp = requests.post(
+                GEMINI_REST_URL.format(model=model_name, api_key=api_key),
+                headers={"Content-Type": "application/json"},
+                json=payload,
+                timeout=20,
+            )
+            last_status = resp.status_code
+            if resp.status_code == 200:
+                data = resp.json()
+                raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, list) and parsed:
+                    parsed = parsed[0]
+                sentiment = str(parsed.get("sentiment", "")).strip().lower()
+                if sentiment not in {"positive", "neutral", "negative"}:
+                    continue
+                reason = str(parsed.get("reason", "")).strip() or "Đã được Gemini thẩm định ngữ nghĩa."
+                return {"sentiment": sentiment, "reason": reason, "model_used": model_name}
+            if resp.status_code in {429, 503, 404}:
+                logger.warning("Gemini model %s trả về HTTP %d, thử model dự phòng...", model_name, resp.status_code)
+                continue
+            logger.error("Lỗi HTTP %d từ Gemini API: %s", resp.status_code, resp.text[:200])
+        except Exception as exc:
+            logger.warning("Lỗi kết nối Gemini model %s: %s", model_name, exc)
+
+    if last_status == 429:
+        raise HTTPException(
+            status_code=429,
+            detail="Hạn mức gọi Gemini API tạm thời đã hết, vui lòng thử lại sau ít phút.",
+        )
+    raise HTTPException(
+        status_code=503,
+        detail="Không thể kết nối tới Gemini lúc này, vui lòng thử lại sau.",
+    )
+
+
+@app.post("/api/verify-gemini")
+def verify_with_gemini(req: GeminiVerifyRequest) -> Dict[str, Any]:
+    """Thẩm định trực tiếp 1 câu đánh giá bằng Gemini và tùy chọn lưu vào file dữ liệu bổ sung riêng biệt."""
+    text = (req.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung đánh giá.")
+
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Hệ thống chưa được cấu hình khóa Gemini API để thẩm định trực tiếp.",
+        )
+
+    rating = max(1, min(5, int(req.rating)))
+    label_weak = "positive" if rating >= 4 else ("neutral" if rating == 3 else "negative")
+
+    result = _call_gemini_single(text=text, rating=rating, api_key=api_key)
+    label_gemini = result["sentiment"]
+    reason = result["reason"]
+    model_used = result["model_used"]
+    is_conflict = label_weak != label_gemini
+
+    saved = False
+    saved_path: Optional[str] = None
+    total_saved = 0
+
+    if req.save_to_dataset:
+        total_saved = _save_sandbox_gemini_label(
+            {
+                "verified_at": datetime.now(timezone.utc).isoformat(),
+                "source": "sandbox_gemini",
+                "rating": rating,
+                "content_clean": text,
+                "label_weak": label_weak,
+                "label_gemini": label_gemini,
+                "is_conflict": is_conflict,
+                "reason": reason,
+                "model_used": model_used,
+            }
+        )
+        saved = True
+        saved_path = "data/silver/sandbox_gemini_labels.parquet"
+
+    return {
+        "input_text": text,
+        "rating": rating,
+        "label_weak": label_weak,
+        "label_gemini": label_gemini,
+        "is_conflict": is_conflict,
+        "reason": reason,
+        "model_used": model_used,
+        "saved": saved,
+        "saved_path": saved_path,
+        "total_saved_records": total_saved,
     }
 
 

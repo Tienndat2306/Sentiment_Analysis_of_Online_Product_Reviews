@@ -108,3 +108,85 @@ def test_predict_short_text_uses_weak_label(api_client: TestClient) -> None:
     assert body["word_count"] == 1
     assert body["label_final"] == "positive"
     assert body["is_conflict"] is False
+
+
+def test_predict_mixed_review_overrides_unlikely_star_label(api_client: TestClient) -> None:
+    res = api_client.post(
+        "/api/predict",
+        json={
+            "text": "Hàng nhận về trong 3 ngày đầu rất tốt nhưng lại bị hỏng sau 7 ngày",
+            "rating": 5,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["label_weak"] == "positive"
+    assert body["label_final"] != "positive"
+    assert body["is_conflict"] is True
+    assert "is_noisy" not in body["decision_rule"]
+    assert "label_weak" not in body["decision_rule"]
+
+
+def test_temporal_drift_and_product_timeline_endpoints(api_client: TestClient) -> None:
+    res = api_client.get("/api/temporal-drift")
+    assert res.status_code == 200
+    data = res.json()
+    assert "product_drift_summary" in data
+    assert "journey_summary" in data
+    assert "transition_matrix" in data
+    assert len(data["transition_matrix"]) == 25
+
+    if data["product_drift_summary"]["total_eligible"] > 0:
+        assert len(data["top_improved_products"]) > 0
+        sample_pid = data["top_improved_products"][0]["product_id"]
+        res_tl = api_client.get(f"/api/product/{sample_pid}/drift-timeline")
+        assert res_tl.status_code == 200
+        tl = res_tl.json()
+        assert tl["product_id"] == sample_pid
+        assert len(tl["timeline"]) > 0
+
+    res_lazada = api_client.get("/api/temporal-drift", params={"source": "lazada"})
+    assert res_lazada.status_code == 200
+    assert res_lazada.json()["journey_summary"]["lazada_notice"] is True
+
+
+def test_verify_gemini_endpoint_and_isolated_save(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import pandas as pd
+    from src.dashboard import app as dash_app
+
+    sandbox_file = tmp_path / "sandbox_gemini_labels.parquet"
+    monkeypatch.setattr(dash_app, "SANDBOX_GEMINI_LABELS_PATH", sandbox_file)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        dash_app,
+        "_call_gemini_single",
+        lambda text, rating, api_key: {
+            "sentiment": "negative",
+            "reason": "Sản phẩm bị hỏng sau 7 ngày sử dụng nên trải nghiệm thực tế là tiêu cực.",
+            "model_used": "gemini-2.5-flash-lite",
+        },
+    )
+
+    res = api_client.post(
+        "/api/verify-gemini",
+        json={
+            "text": "Hàng nhận về trong 3 ngày đầu rất tốt nhưng lại bị hỏng sau 7 ngày",
+            "rating": 5,
+            "save_to_dataset": True,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["label_gemini"] == "negative"
+    assert body["is_conflict"] is True
+    assert body["saved"] is True
+    assert body["saved_path"] == "data/silver/sandbox_gemini_labels.parquet"
+    assert body["total_saved_records"] == 1
+    assert sandbox_file.exists()
+
+    df_saved = pd.read_parquet(sandbox_file)
+    assert len(df_saved) == 1
+    assert df_saved.iloc[0]["source"] == "sandbox_gemini"
+    assert df_saved.iloc[0]["label_gemini"] == "negative"

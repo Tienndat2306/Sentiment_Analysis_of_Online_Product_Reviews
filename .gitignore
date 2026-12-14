@@ -24,7 +24,11 @@ ENV/
 # Logs & Temporary files
 *.log
 airflow/logs/
+tmp/
+.pytest_cache/
+.github/modernize/
 data/gold/pipeline_execution_report.json
+data/silver/sandbox_gemini_labels.parquet
 
 # IDE & Editor configurations
 .vscode/

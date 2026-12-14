@@ -1,0 +1,49 @@
+    <!-- TOP HEADER / FILTER BAR -->
+    <header class="sticky top-0 z-10 bg-white/85 backdrop-blur-md border-b border-rose-100/80 px-8 py-4">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 id="view-title" class="text-lg font-extrabold text-slate-800 tracking-tight">Tổng quan & Xu hướng</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Theo dõi chất lượng phản hồi từ người mua hàng trực tuyến</p>
+        </div>
+
+        <!-- Clean, Simplified Filters -->
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-xs">
+            <span class="text-slate-400 font-medium">Ngành hàng:</span>
+            <select id="filter-category" onchange="applyFilters()" class="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer">
+              <option value="ALL">Tất cả ngành hàng</option>
+              <option value="Sách & Văn Phòng Phẩm">Sách & Văn Phòng Phẩm</option>
+              <option value="Làm Đẹp - Sức Khỏe">Làm Đẹp - Sức Khỏe</option>
+              <option value="Nhà Cửa - Đời Sống">Nhà Cửa - Đời Sống</option>
+              <option value="Điện & Đồ Gia Dụng">Điện & Đồ Gia Dụng</option>
+              <option value="Bách Hóa Online">Bách Hóa Online</option>
+              <option value="Đồ Chơi - Mẹ & Bé">Đồ Chơi - Mẹ & Bé</option>
+              <option value="Điện Thoại - Máy Tính Bảng">Điện Thoại - MTB</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-xs">
+            <span class="text-slate-400 font-medium">Phân khúc:</span>
+            <select id="filter-tier" onchange="applyFilters()" class="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer">
+              <option value="ALL">Tất cả mức giá</option>
+              <option value="Bình dân (< 200k)">Bình dân (&lt; 200k)</option>
+              <option value="Tầm trung (200k - 1.5M)">Tầm trung (200k - 1.5M)</option>
+              <option value="Cao cấp (> 1.5M)">Cao cấp (&gt; 1.5M)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-xs">
+            <span class="text-slate-400 font-medium">Thời gian:</span>
+            <select id="filter-year" onchange="applyFilters()" class="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer">
+              <option value="2024">Năm gần nhất (2024 - 2026)</option>
+              <option value="2022" selected>3 năm gần đây (2022 - 2026)</option>
+              <option value="2020">Toàn bộ dữ liệu</option>
+            </select>
+          </div>
+
+          <button onclick="resetFilters()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition">
+            Đặt lại
+          </button>
+        </div>
+      </div>
+    </header>

@@ -1,0 +1,74 @@
+      <!-- TAB 3: CONFLICT DISCOVERY -->
+      <div id="view-customer" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="soft-card p-6">
+            <h3 class="text-sm font-bold text-slate-800">Khách gửi kèm ảnh thực tế</h3>
+            <p class="text-xs text-slate-400 mt-0.5 mb-3">Đánh giá có ảnh thường kèm lời chê chi tiết hơn</p>
+            <div id="chart-customer-photo" class="w-full h-[260px]"></div>
+          </div>
+
+          <div class="soft-card p-6">
+            <h3 class="text-sm font-bold text-slate-800">Khách mua nhiều lần</h3>
+            <p class="text-xs text-slate-400 mt-0.5 mb-3">Mức độ trung thành so với khách mua lần đầu</p>
+            <div id="chart-customer-freq" class="w-full h-[260px]"></div>
+          </div>
+
+          <div class="soft-card p-6">
+            <h3 class="text-sm font-bold text-slate-800">Top gian hàng có nhiều phản hồi</h3>
+            <p class="text-xs text-slate-400 mt-0.5 mb-3">Độ uy tín của các shop lớn nhất sàn</p>
+            <div id="chart-customer-seller" class="w-full h-[260px]"></div>
+          </div>
+        </div>
+
+        <!-- Table of Real Discrepant Reviews -->
+        <div class="soft-card p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">Trường hợp chấm 4–5 sao nhưng bình luận phàn nàn thực tế</h3>
+              <p class="text-xs text-slate-400 mt-0.5">Giúp nhà bán hàng phát hiện khách hàng thất vọng ngầm mà điểm sao chưa thể hiện</p>
+            </div>
+            <span class="px-3 py-1 text-xs font-semibold rounded-full bg-rose-100 text-rose-700">
+              Đã tự động nhận diện bằng AI
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-rose-100 text-slate-400 uppercase text-[11px] font-bold">
+                  <th class="py-3 px-4">Tên Sản Phẩm</th>
+                  <th class="py-3 px-4 text-center">Sao Khách Chấm</th>
+                  <th class="py-3 px-4 text-center">Cảm Xúc Thực Tế</th>
+                  <th class="py-3 px-4">Nội Dung Người Mua Viết</th>
+                </tr>
+              </thead>
+              <tbody id="table-conflicts-body" class="divide-y divide-rose-50 text-slate-700">
+                <tr class="hover:bg-rose-50/30">
+                  <td class="py-3 px-4 font-semibold text-slate-800">Sách - Tuổi Trẻ Đáng Giá Bao Nhiêu</td>
+                  <td class="py-3 px-4 text-center font-bold text-amber-500 tracking-wider">★★★★★</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Thất vọng / Tiêu cực</span></td>
+                  <td class="py-3 px-4 text-slate-600 font-medium">"Giao hàng nhanh nhưng sách bị rách gáy và móp méo góc, đóng gói quá ẩu!"</td>
+                </tr>
+                <tr class="hover:bg-rose-50/30">
+                  <td class="py-3 px-4 font-semibold text-slate-800">Nồi chiên không dầu Lock&Lock 5.2L</td>
+                  <td class="py-3 px-4 text-center font-bold text-amber-500 tracking-wider">★★★★☆</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Thất vọng / Tiêu cực</span></td>
+                  <td class="py-3 px-4 text-slate-600 font-medium">"Dùng được 1 tuần thì có mùi khét, gọi hotline bảo hành mãi không ai nghe máy."</td>
+                </tr>
+                <tr class="hover:bg-rose-50/30">
+                  <td class="py-3 px-4 font-semibold text-slate-800">Tai nghe Bluetooth chống ồn Sony</td>
+                  <td class="py-3 px-4 text-center font-bold text-amber-500 tracking-wider">★★★★★</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Thất vọng / Tiêu cực</span></td>
+                  <td class="py-3 px-4 text-slate-600 font-medium">"Cho 5 sao để hiện lên đầu. Pin ảo sạc đầy chỉ nghe được 15 phút là sập nguồn."</td>
+                </tr>
+                <tr class="hover:bg-rose-50/30">
+                  <td class="py-3 px-4 font-semibold text-slate-800">Kem chống nắng La Roche-Posay Anthelios</td>
+                  <td class="py-3 px-4 text-center font-bold text-amber-500 tracking-wider">★★★★☆</td>
+                  <td class="py-3 px-4 text-center"><span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">Thất vọng / Tiêu cực</span></td>
+                  <td class="py-3 px-4 text-slate-600 font-medium">"Chất kem vón cục nặng mặt, bôi lên bị nổi mụn ẩn nhiều, không giống tuýp cũ mua ở mall."</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
