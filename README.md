@@ -111,6 +111,11 @@ source .venv/bin/activate
 
 ```bash
 pip install --upgrade pip
+
+# Option A: Lightweight install (BI Dashboard, Delta Lakehouse OLAP & Tests — fast)
+pip install -r requirements-serving.txt
+
+# Option B: Full install (includes PySpark, PyTorch/PhoBERT & Crawlers)
 pip install -r requirements.txt
 ```
 
@@ -320,7 +325,8 @@ python src/spark_jobs/benchmark_lakehouse.py
 ├── .github/workflows/ci.yml            # GitHub Actions CI pipeline
 ├── Dockerfile                          # Container image for FastAPI BI Dashboard
 ├── docker-compose.yml                  # Multi-container stack (Dashboard + MongoDB)
-├── requirements.txt                    # Project dependencies
+├── requirements-serving.txt            # Lightweight serving, Docker & CI dependencies
+├── requirements.txt                    # Full pipeline dependencies (extends requirements-serving.txt)
 └── README.md                           # Project documentation
 ```
 

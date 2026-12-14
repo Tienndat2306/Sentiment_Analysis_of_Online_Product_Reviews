@@ -7,23 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Install lightweight serving & analytics dependencies for the BI Dashboard
+COPY requirements-serving.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir \
-    numpy>=1.24.0 \
-    pandas>=2.0.0 \
-    pyarrow>=14.0.0 \
-    deltalake>=0.20.0 \
-    scikit-learn>=1.3.0 \
-    joblib>=1.3.0 \
-    scipy>=1.11.0 \
-    fastapi>=0.100.0 \
-    jinja2>=3.1.0 \
-    requests>=2.31.0 \
-    uvicorn>=0.23.0 \
-    pydantic>=2.0.0 \
-    PyYAML>=6.0.0 \
-    python-dotenv>=1.0.0 \
-    pymongo>=4.5.0
+    pip install --no-cache-dir -r requirements-serving.txt
 
 # Copy configuration, source code, Gold datasets, and trained model artifacts
 COPY configs/ ./configs/
