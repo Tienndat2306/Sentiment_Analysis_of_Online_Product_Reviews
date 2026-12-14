@@ -17,6 +17,8 @@ RUN pip install --no-cache-dir --upgrade pip && \
     joblib>=1.3.0 \
     scipy>=1.11.0 \
     fastapi>=0.100.0 \
+    jinja2>=3.1.0 \
+    requests>=2.31.0 \
     uvicorn>=0.23.0 \
     pydantic>=2.0.0 \
     PyYAML>=6.0.0 \
